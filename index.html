@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GabrielOS - Interactive Workstation</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /* --- RESET & BASE --- */
+        * { box-sizing: border-box; user-select: none; }
+        body { margin: 0; padding: 0; font-family: 'Inter', sans-serif; overflow: hidden; height: 100vh; width: 100vw; background: #000; }
+
+        /* --- WALLPAPER --- */
+        #desktop {
+            width: 100%; height: 100%;
+            background: url('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop') no-repeat center center/cover;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+        #desktop::before {
+            content: ''; position: absolute; top:0; left:0; width:100%; height:100%;
+            background: rgba(0, 0, 0, 0.1); /* Légèrement plus sombre pour le contraste */
+            backdrop-filter: blur(0px);
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* --- TOP BAR --- */
+        #top-bar {
+            height: 32px;
+            background: rgba(255, 255, 255, 0.65);
+            backdrop-filter: blur(15px);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 15px;
+            font-size: 0.85rem;
+            color: #000;
+            font-weight: 500;
+            z-index: 200;
+            border-bottom: 1px solid rgba(255,255,255,0.3);
+            box-shadow: 0 1px 5px rgba(0,0,0,0.05);
+        }
+        .apple-btn { font-weight: 700; cursor: pointer; padding: 4px 8px; border-radius: 4px; }
+        .apple-btn:hover, .menu-item:hover { background: rgba(0,0,0,0.1); }
+        .top-right { display: flex; gap: 15px; cursor: default; }
+
+        /* --- START MENU --- */
+        #start-menu {
+            position: absolute; top: 35px; left: 10px;
+            width: 200px;
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(15px);
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            display: none; flex-direction: column; padding: 5px;
+            z-index: 201; border: 1px solid rgba(255,255,255,0.5);
+        }
+        #start-menu.show { display: flex; }
+        .start-item { padding: 8px 12px; font-size: 0.85rem; border-radius: 4px; cursor: pointer; }
+        .start-item:hover { background: #007AFF; color: white; }
+        .divider { height: 1px; background: #ddd; margin: 4px 0; }
+
+        /* --- DESKTOP ICONS --- */
+        #icons-container {
+            position: absolute; top: 60px; left: 20px;
+            display: flex; flex-direction: column; gap: 25px; z-index: 10;
+        }
+        .desktop-icon {
+            width: 80px; display: flex; flex-direction: column; align-items: center;
+            cursor: pointer; transition: transform 0.1s; text-align: center;
+        }
+        .desktop-icon:active { transform: scale(0.95); opacity: 0.8; }
+        .icon-img {
+            width: 58px; height: 58px;
+            border-radius: 14px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            display: flex; justify-content: center; align-items: center;
+            font-size: 28px; margin-bottom: 6px;
+            background: linear-gradient(135deg, #f5f5f5, #fff);
+        }
+        .ic-folder { background: linear-gradient(135deg, #FFD700, #FFA500); color: white; }
+        .ic-term { background: linear-gradient(135deg, #2c3e50, #000); color: #00ff00; }
+        .ic-profile { background: linear-gradient(135deg, #007AFF, #00C6FF); color: white; }
+        
+        .icon-label {
+            color: white; font-size: 0.8rem; font-weight: 500;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+            padding: 2px 6px; border-radius: 4px;
+        }
+        .desktop-icon.selected .icon-label { background: #0058d0; }
+
+        /* --- WINDOWS --- */
+        .window {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(25px);
+            border-radius: 10px;
+            box-shadow: 0 15px 50px rgba(0,0,0,0.3);
+            border: 1px solid rgba(0,0,0,0.1);
+            display: flex; flex-direction: column;
+            overflow: hidden;
+            transition: opacity 0.2s, transform 0.2s;
+            opacity: 0; transform: scale(0.95); pointer-events: none;
+        }
+        .window.open { opacity: 1; transform: scale(1); pointer-events: auto; }
+        
+        .win-header {
+            height: 34px; background: #eee; border-bottom: 1px solid #ddd;
+            display: flex; align-items: center; padding: 0 12px; cursor: default;
+        }
+        .win-controls { display: flex; gap: 8px; }
+        .win-btn { width: 12px; height: 12px; border-radius: 50%; cursor: pointer; }
+        .btn-close { background: #ff5f56; border: 1px solid #e0443e; }
+        .btn-min { background: #ffbd2e; border: 1px solid #dea123; }
+        .btn-max { background: #27c93f; border: 1px solid #1aab29; }
+        .win-title { position: absolute; left:0; right:0; text-align: center; font-size: 0.8rem; font-weight: 600; color: #444; pointer-events: none; }
+
+        /* Window Layouts */
+        .win-body { display: flex; flex: 1; overflow: hidden; }
+        
+        /* EXPLORER STYLE (Sidebar + Main) */
+        .sidebar {
+            width: 140px; background: rgba(240,240,240,0.5); 
+            border-right: 1px solid #ddd; padding: 15px 10px;
+            display: flex; flex-direction: column; gap: 5px;
+        }
+        .sb-item { font-size: 0.8rem; color: #555; padding: 5px 8px; border-radius: 5px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+        .sb-item:hover { background: rgba(0,0,0,0.05); }
+        .sb-item.active { background: #ddd; color: #000; font-weight: 500; }
+
+        .main-view { flex: 1; display: flex; flex-direction: column; background: white; }
+        
+        /* Finder Grid */
+        .finder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); padding: 20px; gap: 15px; overflow-y: auto; align-content: start; }
+        .f-item {
+            display: flex; flex-direction: column; align-items: center; text-align: center;
+            padding: 10px; border-radius: 5px; cursor: pointer;
+        }
+        .f-item:hover { background: #eef; }
+        .f-item.active { background: #0058d0; color: white; }
+        .f-icon { font-size: 2.5rem; margin-bottom: 5px; }
+        .f-name { font-size: 0.75rem; word-break: break-word; line-height: 1.3; }
+
+        /* Finder Preview Pane (Right side) */
+        .preview-pane {
+            width: 250px; border-left: 1px solid #ddd; background: #fafafa;
+            padding: 20px; display: flex; flex-direction: column; align-items: center;
+            text-align: center; overflow-y: auto;
+        }
+        .prev-icon { font-size: 4rem; margin-bottom: 10px; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.1)); }
+        .prev-title { font-weight: 600; font-size: 1rem; margin-bottom: 5px; }
+        .prev-meta { font-size: 0.75rem; color: #888; margin-bottom: 15px; }
+        .prev-desc { font-size: 0.85rem; color: #444; text-align: left; line-height: 1.5; margin-bottom: 15px; }
+        .prev-tags { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+        .tag { font-size: 0.7rem; background: #e0e0e0; padding: 3px 8px; border-radius: 10px; color: #555; }
+        .empty-state { color: #aaa; margin-top: 50px; font-style: italic; font-size: 0.9rem; }
+
+        /* PROFILE STYLE (Tabs) */
+        .tab-nav { display: flex; padding: 10px 15px 0; border-bottom: 1px solid #ddd; gap: 20px; }
+        .tab-btn { padding-bottom: 10px; cursor: pointer; font-size: 0.85rem; color: #666; border-bottom: 2px solid transparent; }
+        .tab-btn.active { color: #007AFF; border-bottom-color: #007AFF; font-weight: 500; }
+        .tab-content { padding: 20px; overflow-y: auto; height: 100%; display: none; }
+        .tab-content.active { display: block; }
+        
+        .xp-card { margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid #eee; }
+        .xp-card:last-child { border: none; }
+        .xp-role { font-weight: 600; font-size: 1rem; color: #222; }
+        .xp-comp { font-size: 0.9rem; color: #007AFF; margin-bottom: 5px; }
+        .xp-date { font-size: 0.75rem; color: #888; margin-bottom: 8px; }
+        .xp-desc { font-size: 0.85rem; color: #444; line-height: 1.5; }
+
+        /* TERMINAL STYLE */
+        .term-body { 
+            background: #1e1e1e; color: #0f0; padding: 10px; 
+            font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; 
+            flex: 1; overflow-y: auto; cursor: text;
+        }
+        .term-line { margin-bottom: 4px; line-height: 1.4; word-break: break-all; }
+        .prompt { color: #f0f; font-weight: 700; margin-right: 8px; }
+        .term-input { 
+            background: transparent; border: none; color: #fff; 
+            font-family: inherit; font-size: inherit; outline: none; width: 100%;
+        }
+
+        /* --- DOCK --- */
+        #dock-container {
+            position: absolute; bottom: 15px; left: 0; right: 0;
+            display: flex; justify-content: center; z-index: 100;
+        }
+        #dock {
+            background: rgba(255, 255, 255, 0.5); backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.4); border-radius: 18px;
+            padding: 8px 10px; display: flex; gap: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+            transition: transform 0.2s;
+        }
+        #dock:hover { transform: scale(1.02); }
+        .dock-item {
+            width: 50px; height: 50px; border-radius: 12px;
+            background: #ddd; display: flex; justify-content: center; align-items: center;
+            font-size: 26px; cursor: pointer; position: relative;
+            transition: transform 0.2s; box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .dock-item:hover { transform: translateY(-10px) scale(1.1); }
+        .dock-dot {
+            width: 4px; height: 4px; background: #333; border-radius: 50%;
+            position: absolute; bottom: -6px; opacity: 0;
+        }
+        .dock-item.running .dock-dot { opacity: 1; }
+
+    </style>
+</head>
+<body>
+
+    <div id="desktop">
+        <!-- Top Bar -->
+        <div id="top-bar">
+            <div class="top-left" style="display:flex; align-items:center;">
+                <div class="apple-btn" onclick="sys.toggleStart()"> GabrielOS</div>
+                <div style="margin-left:15px; font-weight:600;" id="app-name-display">Finder</div>
+            </div>
+            <div class="top-right">
+                <span>🔋 100%</span>
+                <span id="clock">12:00</span>
+            </div>
+        </div>
+
+        <!-- Start Menu -->
+        <div id="start-menu">
+            <div class="start-item" onclick="wm.open('about'); sys.toggleStart()">À propos de ce profil</div>
+            <div class="divider"></div>
+            <div class="start-item" onclick="wm.open('projects'); sys.toggleStart()">Mes Projets</div>
+            <div class="start-item" onclick="wm.open('terminal'); sys.toggleStart()">Terminal Système</div>
+            <div class="divider"></div>
+            <div class="start-item" onclick="window.location.reload()">Redémarrer</div>
+            <div class="start-item" style="color:red;">Éteindre</div>
+        </div>
+
+        <!-- Desktop Icons -->
+        <div id="icons-container">
+            <div class="desktop-icon" ondblclick="wm.open('projects')">
+                <div class="icon-img ic-folder">📂</div>
+                <div class="icon-label">Projets</div>
+            </div>
+            <div class="desktop-icon" ondblclick="wm.open('about')">
+                <div class="icon-img ic-profile">👤</div>
+                <div class="icon-label">Profil</div>
+            </div>
+            <div class="desktop-icon" ondblclick="wm.open('terminal')">
+                <div class="icon-img ic-term">_&gt;</div>
+                <div class="icon-label">Terminal</div>
+            </div>
+        </div>
+
+        <!-- WINDOW: PROJECTS (FINDER) -->
+        <div id="win-projects" class="window" style="width: 750px; height: 500px; top: 100px; left: 150px;">
+            <div class="win-header" onmousedown="wm.startDrag(event, 'win-projects')">
+                <div class="win-controls">
+                    <div class="win-btn btn-close" onclick="wm.close('projects')"></div>
+                    <div class="win-btn btn-min"></div>
+                    <div class="win-btn btn-max"></div>
+                </div>
+                <div class="win-title">Explorateur de Projets</div>
+            </div>
+            <div class="win-body">
+                <div class="sidebar">
+                    <div class="sb-item active">📂 Récents</div>
+                    <div class="sb-item">💻 Bureau</div>
+                    <div class="sb-item">☁️ Cloud</div>
+                </div>
+                <div class="main-view">
+                    <div style="padding:10px; border-bottom:1px solid #eee; color:#666; font-size:0.8rem;">
+                        GabrielOS > Utilisateurs > Gabriel > Projets
+                    </div>
+                    <div style="display:flex; flex:1; overflow:hidden;">
+                        <!-- File Grid -->
+                        <div class="finder-grid" id="project-list">
+                            <!-- Injected via JS -->
+                        </div>
+                        <!-- Preview Pane -->
+                        <div class="preview-pane" id="preview-panel">
+                            <div class="empty-state">Sélectionnez un projet pour voir les détails</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- WINDOW: ABOUT (PROFILE) -->
+        <div id="win-about" class="window" style="width: 500px; height: 550px; top: 80px; left: 300px;">
+            <div class="win-header" onmousedown="wm.startDrag(event, 'win-about')">
+                <div class="win-controls">
+                    <div class="win-btn btn-close" onclick="wm.close('about')"></div>
+                    <div class="win-btn btn-min"></div>
+                    <div class="win-btn btn-max"></div>
+                </div>
+                <div class="win-title">Profil Candidat</div>
+            </div>
+            <div class="win-body" style="flex-direction:column;">
+                <div class="tab-nav">
+                    <div class="tab-btn active" onclick="tabs.switch('about', 'gen')">Général</div>
+                    <div class="tab-btn" onclick="tabs.switch('about', 'xp')">Expérience</div>
+                    <div class="tab-btn" onclick="tabs.switch('about', 'edu')">Éducation</div>
+                </div>
+                
+                <!-- Tab: Général -->
+                <div id="tab-gen" class="tab-content active">
+                    <div style="text-align:center; margin-bottom:20px;">
+                        <div style="width:80px; height:80px; background:#007AFF; color:white; border-radius:50%; font-size:2rem; font-weight:bold; display:flex; align-items:center; justify-content:center; margin:0 auto 10px;">GD</div>
+                        <h2 style="margin:0;">Gabriel Dahissiho</h2>
+                        <p style="color:#666; font-size:0.9rem;">Product Manager & UX/UI Designer</p>
+                    </div>
+                    <div style="background:#f9f9f9; padding:15px; border-radius:8px; font-size:0.9rem; color:#444; line-height:1.6;">
+                        "Je combine créativité, adaptabilité et aisance relationnelle pour coordonner efficacement les équipes. Organisé et analytique, j'aborde chaque mission avec une orientation résultats."
+                    </div>
+                    <h4 style="margin:20px 0 10px;">Compétences Clés</h4>
+                    <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                        <span class="tag">Transformation Digitale</span>
+                        <span class="tag">Gestion de Projet</span>
+                        <span class="tag">UX Research</span>
+                        <span class="tag">Figma</span>
+                        <span class="tag">Jira</span>
+                    </div>
+                </div>
+
+                <!-- Tab: Expérience -->
+                <div id="tab-xp" class="tab-content">
+                    <!-- Injected via JS -->
+                </div>
+
+                <!-- Tab: Éducation -->
+                <div id="tab-edu" class="tab-content">
+                    <div class="xp-card">
+                        <div class="xp-role">Licence Marketing Com. Digitale</div>
+                        <div class="xp-comp">Institut Supérieur du Digital (ISD)</div>
+                        <div class="xp-date">Prévu Déc 2025</div>
+                        <div class="xp-desc">Majeure Transformation Digitale. Pitching, Stratégie d'Entreprise, Droit du Numérique.</div>
+                    </div>
+                    <div class="xp-card">
+                        <div class="xp-role">Bachelor Expertise Informatique</div>
+                        <div class="xp-comp">EPITECH Bénin</div>
+                        <div class="xp-date">Bac+3 (Non diplômé)</div>
+                        <div class="xp-desc">Algorithmique, Web, Sécurité, IA, Administration Réseau.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- WINDOW: TERMINAL -->
+        <div id="win-terminal" class="window" style="width: 600px; height: 400px; top: 200px; left: 200px; background:rgba(30,30,40,0.95);">
+            <div class="win-header" style="background:#333; border-bottom:1px solid #444;" onmousedown="wm.startDrag(event, 'win-terminal')">
+                <div class="win-controls">
+                    <div class="win-btn btn-close" onclick="wm.close('terminal')"></div>
+                    <div class="win-btn btn-min"></div>
+                    <div class="win-btn btn-max"></div>
+                </div>
+                <div class="win-title" style="color:#ccc;">gabriel@portfolio ~ zsh</div>
+            </div>
+            <div class="win-body">
+                <div class="term-body" id="term-output" onclick="document.getElementById('cmd-input').focus()">
+                    <div class="term-line">GabrielOS Kernel v2.0.4 loaded...</div>
+                    <div class="term-line">Bienvenue, Recruteur !</div>
+                    <div class="term-line">Tapez <span style="color:#ff0;">'help'</span> pour voir les commandes disponibles.</div>
+                    <br>
+                    <div class="term-line">
+                        <span class="prompt">gabriel@dev:~$</span>
+                        <input type="text" id="cmd-input" class="term-input" autocomplete="off" spellcheck="false">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DOCK -->
+        <div id="dock-container">
+            <div id="dock">
+                <div class="dock-item ic-folder" id="icon-projects" onclick="wm.toggle('projects')">📂<div class="dock-dot"></div></div>
+                <div class="dock-item ic-profile" id="icon-about" onclick="wm.toggle('about')">👤<div class="dock-dot"></div></div>
+                <div class="dock-item ic-term" id="icon-terminal" onclick="wm.toggle('terminal')">_&gt;<div class="dock-dot"></div></div>
+                <div style="width:1px; background:rgba(0,0,0,0.2); margin:0 5px;"></div>
+                <div class="dock-item" style="background:linear-gradient(135deg, #FF3B30, #FF9500); color:white;" onclick="alert('Contact: dahissihogabriel@gmail.com')">✉️</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DATA SOURCE (From PDF) ---
+        const DATA = {
+            projects: [
+                {
+                    id: 'jalo', name: 'Jalo Logistics', icon: '🚛', type: 'Chef de Projet',
+                    desc: "Rôle hybride au cœur de la transformation digitale. Pilotage du projet JDIS pour optimiser la chaîne logistique.",
+                    details: "• Coordination technique avec Illimitis et le client Neemba.<br>• Conception UX/UI des dashboards logistiques.<br>• Animation d'ateliers et gestion des priorités.",
+                    tags: ['JDIS', 'UX/UI', 'Gestion Projet']
+                },
+                {
+                    id: 'saekum', name: 'SÆKUM', icon: '🎨', type: 'Directeur Artistique',
+                    desc: "Responsable de l'identité visuelle et de la stratégie de marque pour divers clients (CDCRB, Africaine Vie).",
+                    details: "• Création de concepts visuels et moodboards.<br>• Gestion de la présence digitale et campagnes marketing.<br>• Collaboration avec l'équipe de production.",
+                    tags: ['Branding', 'Adobe Suite', 'Stratégie']
+                },
+                {
+                    id: 'lyz', name: 'Lyz-Digital', icon: '💻', type: 'Dev Web',
+                    desc: "Conception et déploiement du site internet de l'agence.",
+                    details: "• Développement Front-End (HTML/CSS/JS).<br>• Optimisation SEO et performances.<br>• Intégration responsive.",
+                    tags: ['HTML/CSS', 'SEO', 'Web Dev']
+                },
+                {
+                    id: 'nokoue', name: 'Petit Nokoué', icon: '🔍', type: 'Product Designer',
+                    desc: "Analyse ergonomique et amélioration de l'expérience utilisateur.",
+                    details: "• Audit UX complet de l'interface.<br>• Identification des points de friction.<br>• Recommandations et wireframing.",
+                    tags: ['Audit UX', 'Ergonomie', 'Research']
+                }
+            ],
+            xp: [
+                { role: "Project Manager & UX/UI", comp: "Jalo Logistics", date: "Aout 2025 - Présent", desc: "Transformation digitale, projet JDIS, coordination technique." },
+                { role: "Directeur Artistique", comp: "SÆKUM", date: "Mars 2023 - Fév 2025", desc: "Branding, campagnes visuelles pour grands comptes." },
+                { role: "Product Designer", comp: "Le Petit Nokoué", date: "Jan 2022 - Déc 2023", desc: "Audit UX, recherche utilisateur." },
+                { role: "Développeur Web", comp: "Lyz-Digital", date: "Juil 2021 - Nov 2021", desc: "Création site web, intégration." }
+            ]
+        };
+
+        // --- WINDOW MANAGER ---
+        const wm = {
+            zIndex: 100,
+            
+            open: function(id) {
+                const win = document.getElementById('win-' + id);
+                const icon = document.getElementById('icon-' + id);
+                
+                win.classList.add('open');
+                win.style.zIndex = ++this.zIndex;
+                if(icon) icon.classList.add('running');
+                
+                // Update Top Bar Name
+                document.getElementById('app-name-display').innerText = 
+                    id === 'projects' ? 'Explorateur' : 
+                    id === 'about' ? 'Profil' : 'Terminal';
+            },
+
+            close: function(id) {
+                const win = document.getElementById('win-' + id);
+                const icon = document.getElementById('icon-' + id);
+                win.classList.remove('open');
+                if(icon) icon.classList.remove('running');
+                document.getElementById('app-name-display').innerText = 'Finder';
+            },
+
+            toggle: function(id) {
+                const win = document.getElementById('win-' + id);
+                if(win.classList.contains('open') && win.style.zIndex == this.zIndex) {
+                    // Minimize behavior (simulate)
+                    this.close(id); 
+                } else {
+                    this.open(id);
+                }
+            },
+
+            startDrag: function(e, id) {
+                const win = document.getElementById(id);
+                win.style.zIndex = ++this.zIndex; // Bring to front
+                
+                let shiftX = e.clientX - win.getBoundingClientRect().left;
+                let shiftY = e.clientY - win.getBoundingClientRect().top;
+
+                function moveAt(pageX, pageY) {
+                    win.style.left = pageX - shiftX + 'px';
+                    win.style.top = pageY - shiftY + 'px';
+                }
+
+                function onMouseMove(event) {
+                    moveAt(event.pageX, event.pageY);
+                }
+
+                document.addEventListener('mousemove', onMouseMove);
+
+                document.onmouseup = function() {
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.onmouseup = null;
+                };
+            }
+        };
+
+        // --- SYSTEM FUNCTIONS ---
+        const sys = {
+            toggleStart: function() {
+                const menu = document.getElementById('start-menu');
+                menu.classList.toggle('show');
+            },
+            
+            renderProjects: function() {
+                const grid = document.getElementById('project-list');
+                grid.innerHTML = '';
+                DATA.projects.forEach(p => {
+                    const el = document.createElement('div');
+                    el.className = 'f-item';
+                    el.onclick = () => this.showPreview(p);
+                    el.innerHTML = `<div class="f-icon">${p.icon}</div><div class="f-name">${p.name}</div>`;
+                    grid.appendChild(el);
+                });
+            },
+
+            showPreview: function(p) {
+                // Highlight item logic would go here
+                const panel = document.getElementById('preview-panel');
+                panel.innerHTML = `
+                    <div class="prev-icon">${p.icon}</div>
+                    <div class="prev-title">${p.name}</div>
+                    <div class="prev-meta">${p.type}</div>
+                    <div class="prev-desc">${p.desc}</div>
+                    <div style="font-size:0.8rem; text-align:left; width:100%; margin-bottom:10px;"><strong>Détails :</strong><br>${p.details}</div>
+                    <div class="prev-tags">
+                        ${p.tags.map(t => `<span class="tag">${t}</span>`).join('')}
+                    </div>
+                `;
+            },
+
+            renderXP: function() {
+                const container = document.getElementById('tab-xp');
+                container.innerHTML = '';
+                DATA.xp.forEach(x => {
+                    container.innerHTML += `
+                        <div class="xp-card">
+                            <div class="xp-role">${x.role}</div>
+                            <div class="xp-comp">${x.comp}</div>
+                            <div class="xp-date">${x.date}</div>
+                            <div class="xp-desc">${x.desc}</div>
+                        </div>
+                    `;
+                });
+            }
+        };
+
+        // --- TABS LOGIC ---
+        const tabs = {
+            switch: function(winId, tabId) {
+                // Remove active class from buttons
+                const btns = document.querySelectorAll(`#win-${winId} .tab-btn`);
+                btns.forEach(b => b.classList.remove('active'));
+                
+                // Add active to clicked button (This needs event target ref, simplified here)
+                // In production, pass 'this' or use event.target
+                event.target.classList.add('active');
+
+                // Hide all contents
+                const contents = document.querySelectorAll(`#win-${winId} .tab-content`);
+                contents.forEach(c => c.classList.remove('active'));
+
+                // Show target
+                document.getElementById(`tab-${tabId}`).classList.add('active');
+            }
+        };
+
+        // --- TERMINAL LOGIC ---
+        const term = {
+            input: document.getElementById('cmd-input'),
+            output: document.getElementById('term-output'),
+            
+            init: function() {
+                this.input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        const cmd = this.input.value.trim().toLowerCase();
+                        this.print(`<span>gabriel@dev:~$</span> ${cmd}`);
+                        this.process(cmd);
+                        this.input.value = '';
+                        // Scroll to bottom
+                        this.output.scrollTop = this.output.scrollHeight;
+                    }
+                });
+            },
+
+            print: function(html) {
+                const div = document.createElement('div');
+                div.className = 'term-line';
+                div.innerHTML = html;
+                this.output.insertBefore(div, this.input.parentElement);
+            },
+
+            process: function(cmd) {
+                switch(cmd) {
+                    case 'help':
+                        this.print("Commandes disponibles : <br> - <b>projects</b> : Lister les projets<br> - <b>contact</b> : Afficher infos contact<br> - <b>skills</b> : Lister compétences IA<br> - <b>clear</b> : Effacer l'écran");
+                        break;
+                    case 'contact':
+                        this.print("Email: dahissihogabriel@gmail.com<br>Tel: +225 0596489343<br>Loc: Abidjan");
+                        break;
+                    case 'projects':
+                        this.print("Projets chargés : Jalo Logistics, SÆKUM, Lyz-Digital.");
+                        wm.open('projects');
+                        break;
+                    case 'skills':
+                        this.print("IA Stack: ChatGPT, Midjourney, Gemini, Claude, Runway ML, Sora.");
+                        break;
+                    case 'clear':
+                        // Remove all lines except the last one (input)
+                        const lines = this.output.querySelectorAll('.term-line');
+                        lines.forEach(l => l.remove());
+                        break;
+                    case '':
+                        break;
+                    default:
+                        this.print(`Commande inconnue : ${cmd}. Tapez 'help'.`);
+                }
+            }
+        };
+
+        // --- CLOCK ---
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+        }, 1000);
+
+        // --- INIT ---
+        sys.renderProjects();
+        sys.renderXP();
+        term.init();
+        
+        // Open default
+        setTimeout(() => wm.open('about'), 500);
+
+    </script>
+</body>
+</html>
